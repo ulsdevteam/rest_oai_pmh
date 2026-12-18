@@ -456,3 +456,34 @@ function rest_oai_pmh_create_entry_in_queue($queue, $data) {
     $offset += $data['limit'];
   }
 }
+
+/**
+ * Implements hook_cron().
+ *
+ * Deletes expired OAI-PMH resumption tokens from the key-value store.
+ */
+function rest_oai_pmh_cron() {
+  $store = \Drupal::keyValue('rest_oai_pmh.resumption_token');
+  $now = \Drupal::time()->getRequestTime();
+
+  $expired = [];
+  foreach ($store->getAll() as $key => $token) {
+    // Skip bookkeeping entries such as 'nextTokenId' (an integer, not a
+    // token array), and anything malformed without an expiry.
+    if (!is_array($token) || !isset($token['expires'])) {
+      continue;
+    }
+    // Mirrors OaiPmh::getRecordIds(), which treats a token as valid only
+    // while expires > request time.
+    if ($token['expires'] <= $now) {
+      $expired[] = $key;
+    }
+  }
+
+  if ($expired) {
+    $store->deleteMultiple($expired);
+    \Drupal::logger('rest_oai_pmh')->info('Deleted @count expired resumption tokens.', [
+      '@count' => count($expired),
+    ]);
+  }
+}
